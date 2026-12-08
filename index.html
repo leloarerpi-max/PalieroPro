@@ -179,6 +179,17 @@ tr.tot td{font-weight:700;background:var(--field)}
 #tpal td[data-c=Pl],#tpal td[data-c=Pm]{color:var(--muted)}
 #tpal .badge{display:inline-grid;width:28px;height:28px;font-size:12px}
 #tpal td.cin input.in{min-width:68px;max-width:92px;padding:8px 8px;font-size:13px}
+#tpal td.cin input.in:not([data-j="0"]){min-width:104px;max-width:124px}
+/* collage / copie */
+input.in.inv{border-color:var(--warn);background:var(--warn-bg)}
+input.in.flash{border-color:var(--ok)}
+.dbox{position:relative}
+.dbox input.dt{text-align:left;padding:9px 34px 9px 10px;font-size:13px}
+.dbox .cal{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:28px;height:28px;border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:6px;display:grid;place-items:center;padding:0}
+.dbox .cal:hover{color:var(--cap);background:var(--cap-soft)}
+.dbox .dpick{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
+#tpal td.c:not(:empty),#amwrap td.c{cursor:copy}
+#tpal td.c:not(:empty):hover,#amwrap td.c:hover{outline:1px dashed var(--cap);outline-offset:-3px}
 #tpal td.pay{background:var(--cap-soft);font-family:var(--mono);font-weight:600;font-size:15px;color:var(--ink)}
 #tpal td.msg{text-align:left;white-space:normal;min-width:84px;font-size:12.5px;color:var(--muted)}
 #tpal td.msg.okc{color:var(--ok);font-weight:700;text-align:center}
@@ -202,8 +213,8 @@ tr.tot td{font-weight:700;background:var(--field)}
       <section class="card" aria-labelledby="h-pret">
         <header><h2 id="h-pret">Le prêt</h2><button class="link" id="reset" type="button">Réinitialiser</button></header>
         <div class="fields">
-          <div class="fld"><label for="montant">Montant à date d'effet</label><div class="box"><input class="in" id="montant" inputmode="decimal" autocomplete="off"><i>€</i></div></div>
-          <div class="fld"><label for="taux">Taux annuel nominal</label><div class="box"><input class="in" id="taux" inputmode="decimal" autocomplete="off"><i>%</i></div></div>
+          <div class="fld"><label for="montant">Montant à date d'effet</label><div class="box"><input class="in" id="montant" data-kind="amt" inputmode="decimal" autocomplete="off"><i>€</i></div></div>
+          <div class="fld"><label for="taux">Taux annuel nominal</label><div class="box"><input class="in" id="taux" data-kind="rate" inputmode="decimal" autocomplete="off"><i>%</i></div></div>
           <div class="two">
             <div class="fld"><label for="debloc">Déblocage <span style="font-weight:400">(facultatif)</span></label><input class="in" id="debloc" type="date"></div>
             <div class="fld"><label for="date">1re échéance <span style="font-weight:400">(facultatif)</span></label><input class="in" id="date" type="date"></div>
@@ -246,7 +257,7 @@ tr.tot td{font-weight:700;background:var(--field)}
             <tbody id="pbody"></tbody>
           </table>
         </div>
-        <p class="note">Les lignes s'ajoutent toutes seules. Au dernier palier, saisissez 0 (ou laissez vide) pour solder le prêt. Jusqu'à 25 paliers et 600 mois.</p>
+        <p class="note">Vous pouvez coller directement une colonne ou un bloc copié depuis Excel, un PDF ou une offre de prêt (durées, CRD, mensualités) : il remplit plusieurs lignes d'un coup. Cliquez sur une valeur calculée pour la copier.<br>Les lignes s'ajoutent toutes seules. Au dernier palier, saisissez 0 (ou laissez vide) pour solder le prêt. Jusqu'à 25 paliers et 600 mois.</p>
         <div class="toast" id="toast" role="status"></div>
       </section>
 
@@ -258,6 +269,7 @@ tr.tot td{font-weight:700;background:var(--field)}
           <div style="display:flex;gap:10px;flex-wrap:wrap"><div class="seg" role="group" aria-label="Affichage"><button type="button" id="vm" aria-pressed="true">Par mois</button><button type="button" id="va" aria-pressed="false">Par année</button></div><button class="btn" id="copyAm" type="button">Copier</button></div>
         </header>
         <div class="scroll" id="amwrap"></div>
+        <div class="toast" id="toast2" role="status"></div>
       </section>
     </div>
   </div>
@@ -371,7 +383,41 @@ function load(){try{const s=localStorage.getItem(KEY);if(!s)return null;const o=
 function filled(r){return r[0]!==''||r[1]!==''||r[2]!==''}
 function pad(){let m=-1;state.rows.forEach((r,i)=>{if(filled(r))m=i});const want=Math.min(MAXP,Math.max(MINR,m+3));while(state.rows.length<want)state.rows.push(['','','']);if(state.rows.some(r=>r[2]!==''))state.adv=true}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
-function parse(s){if(s==null)return null;s=String(s).replace(/[\s  ]/g,'').replace(',','.');if(s==='')return null;const n=Number(s);return isFinite(n)?n:null}
+/* lecture tolérante : "300 000,00 €", "300.000,00", "300,000.00", "3,50 %", "240 mois", "20 ans", "5 ans 3 mois"… */
+function parse(s,kind){
+  if(s==null)return null;kind=kind||'amt';
+  s=String(s).toLowerCase().replace(/[\s   '’]/g,'');
+  if(kind==='dur'){const a=/^(\d+(?:[.,]\d+)?)ans?(?:et)?(?:(\d+)mois)?$/.exec(s);if(a)return Math.round(parseFloat(a[1].replace(',','.'))*12)+(a[2]?+a[2]:0);s=s.replace(/mois$/,'')}
+  s=s.replace(/euros?|eur|€|%/g,'').replace(/[−–]/g,'-');
+  if(s==='')return null;
+  const c=s.lastIndexOf(','),d=s.lastIndexOf('.');
+  if(c>=0&&d>=0){s=c>d?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'')}
+  else if(c>=0){s=(s.split(',').length>2||(kind==='amt'&&/^-?\d{1,3},\d{3}$/.test(s)))?s.replace(/,/g,''):s.replace(',','.')}
+  else if(d>=0){if(s.split('.').length>2||(kind==='amt'&&/^-?\d{1,3}\.\d{3}$/.test(s)))s=s.replace(/\./g,'')}
+  if(!/^-?(\d+\.?\d*|\.\d+)$/.test(s))return null;
+  const n=Number(s);return isFinite(n)?n:null}
+function fmtNum(n,kind){
+  if(kind==='dur')return Number.isInteger(n)?String(n):String(n).replace('.',',');
+  const o=kind==='rate'?{maximumFractionDigits:4}:{minimumFractionDigits:Number.isInteger(n)?0:2,maximumFractionDigits:2};
+  return n.toLocaleString('fr-FR',o).replace(/[  ]/g,' ')}
+function firstCell(t){const l=String(t).replace(/\r/g,'').split('\n').find(x=>x.trim()!=='')||'';return(l.split('\t').find(x=>x.trim()!=='')||'').trim()}
+const p2=n=>String(n).padStart(2,'0');
+function isoFr(iso){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||'');return m?m[3]+'/'+m[2]+'/'+m[1]:''}
+/* dates : 08/12/2026, 8-12-26, 08.12.2026, 2026-12-08, 08122026, 8 décembre 2026, mardi 8 déc. 2026, n° de série Excel */
+function parseDate(t){
+  let s=firstCell(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/^[a-z]+\.?,?\s+(?=\d)/,'');
+  if(!s)return '';
+  let y,m,d,x;
+  const MO=[['jan',1],['fe',2],['mar',3],['av',4],['ap',4],['mai',5],['may',5],['juin',6],['jun',6],['juil',7],['jul',7],['ao',8],['au',8],['sep',9],['oct',10],['nov',11],['de',12]];
+  if(x=/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/.exec(s)){y=+x[1];m=+x[2];d=+x[3]}
+  else if(x=/^(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{4}|\d{2})(?!\d)/.exec(s)){d=+x[1];m=+x[2];y=+x[3]}
+  else if(x=/^(\d{2})(\d{2})(\d{4})$/.exec(s)){d=+x[1];m=+x[2];y=+x[3]}
+  else if(x=/^(\d{1,2})(?:er)?\s*([a-z]+)\.?\s*(\d{4})/.exec(s)){d=+x[1];const f=MO.find(e=>x[2].startsWith(e[0]));m=f?f[1]:0;y=+x[3]}
+  else if(/^\d{5}$/.test(s)&&+s>20000&&+s<80000){const dt=new Date(Date.UTC(1899,11,30)+(+s)*864e5);y=dt.getUTCFullYear();m=dt.getUTCMonth()+1;d=dt.getUTCDate()}
+  else return null;
+  if(y<100)y+=2000;
+  if(!(m>=1&&m<=12)||d<1||d>new Date(y,m,0).getDate()||y<1900||y>2200)return null;
+  return y+'-'+p2(m)+'-'+p2(d)}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* thème */
@@ -384,10 +430,10 @@ $('theme').addEventListener('click',()=>{const cur=document.documentElement.getA
 function jours1(){const a=/^(\d{4})-(\d{2})-(\d{2})$/.exec(state.debloc||''),b=/^(\d{4})-(\d{2})-(\d{2})$/.exec(state.date||'');if(!a||!b)return null;
   const d1=Date.UTC(+a[1],+a[2]-1,+a[3]),d2=Date.UTC(+b[1],+b[2]-1,+b[3]);const j=Math.round((d2-d1)/864e5);if(j<=0)return null;
   const mois=(+b[1]-+a[1])*12+(+b[2]-+a[2]); if(mois===1&&+a[3]===+b[3])return null; return j}
-function readParams(){const t=parse(state.taux);return{montant:parse(state.montant),taux:t===null?null:t/100,methode:'prop',jours1:jours1(),arrondi:state.arrondi==='1',cumul:state.cumul==='1',rows:state.rows.map(r=>({dur:parse(r[0]),crd:parse(r[1]),mens:parse(r[2])}))}}
+function readParams(){const t=parse(state.taux,'rate');return{montant:parse(state.montant),taux:t===null?null:t/100,methode:'prop',jours1:jours1(),arrondi:state.arrondi==='1',cumul:state.cumul==='1',rows:state.rows.map(r=>({dur:parse(r[0],'dur'),crd:parse(r[1]),mens:parse(r[2])}))}}
 function bindTop(){for(const k of ['montant','taux','debloc','date','cumul','arrondi']){const el=$(k);el.value=state[k]||'';const h=()=>{state[k]=el.value;if(k==='cumul')heads();refresh()};el.addEventListener('input',h);el.addEventListener('change',h)}}
 function rowHTML(k,r){
-  const inp=(j,l,ph)=>`<td class="cin ${j===2?'advc':''}"><input class="in" id="s${k}-${j}" inputmode="decimal" autocomplete="off" data-r="${k}" data-j="${j}" aria-label="${l} du palier ${k+1}" placeholder="${ph}" value="${esc(r[j])}"></td>`;
+  const inp=(j,l,ph)=>`<td class="cin ${j===2?'advc':''}"><input class="in" id="s${k}-${j}" inputmode="decimal" autocomplete="off" data-r="${k}" data-j="${j}" data-kind="${j===0?'dur':'amt'}" aria-label="${l} du palier ${k+1}" placeholder="${ph}" value="${esc(r[j])}"></td>`;
   return `<td class="n"><span class="badge">${k+1}</span></td>${inp(0,'Durée','mois')}${inp(1,'CRD fin de période','€')}${inp(2,'Mensualité imposée','€')}
     <td class="c" data-c="dur2"></td><td class="c pay" data-c="P"></td><td class="c" data-c="Pl"></td><td class="c" data-c="Pm"></td><td class="c" data-c="I"></td><td class="msg" data-c="msg"></td>
     <td><button class="x" type="button" data-del="${k}" aria-label="Supprimer le palier ${k+1}">×</button></td>`;
@@ -453,8 +499,8 @@ $('va').addEventListener('click',()=>{view='a';$('va').setAttribute('aria-presse
 $('date').addEventListener('change',()=>last&&renderAm(last.R));
 
 /* copie */
-function copy(text,msg){
-  const done=()=>{$('toast').textContent=msg;setTimeout(()=>{$('toast').textContent=''},2600)};
+function copy(text,msg,tid){
+  const el=$(tid||'toast'),done=()=>{el.textContent=msg;setTimeout(()=>{el.textContent=''},2600)};
   const fb=()=>{const t=document.createElement('textarea');t.value=text;t.style.cssText='position:fixed;opacity:0';document.body.appendChild(t);t.select();try{document.execCommand('copy');done()}catch(e){}t.remove()};
   try{navigator.clipboard.writeText(text).then(done,fb)}catch(e){fb()}
 }
@@ -463,6 +509,76 @@ $('copyPal').addEventListener('click',()=>{if(!last)return;const L=['Palier\tDu 
   last.R.rows.forEach((o,k)=>{if(o.P!==null)L.push([k+1,o.H,o.G,tsv(o.I),tsv(o.P),tsv(o.Pl),tsv(o.Pm),tsv(o.K),tsv(o.L),tsv(o.M)].join('\t'))});copy(L.join('\n'),'Récapitulatif copié. Collez-le dans Excel ou Sheets.')});
 $('copyAm').addEventListener('click',()=>{if(!last||!last.R.valid)return;const L=['N°\tPalier\tCRD début\tÉchéance\tIntérêts\tCapital\tCRD fin'];
   last.R.schedule.forEach(s=>L.push([s.m,s.pal,tsv(s.D),tsv(s.pay),tsv(s.it),tsv(s.cap),tsv(Math.max(s.end,0))].join('\t')));copy(L.join('\n'),'Tableau copié. Collez-le dans Excel ou Sheets.')});
+
+/* champs date : saisie/collage libre (jj/mm/aaaa…) + calendrier. L'input date d'origine reste caché et garde la valeur ISO. */
+const VDESC=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+const CAL='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+function enhanceDate(id){
+  const h=$(id); if(!h)return;
+  const box=document.createElement('div'); box.className='dbox';
+  const t=document.createElement('input'); t.className='in dt'; t.id=id+'-t'; t.placeholder='jj/mm/aaaa'; t.autocomplete='off'; t.dataset.kind='date'; t.spellcheck=false;
+  const b=document.createElement('button'); b.type='button'; b.className='cal'; b.innerHTML=CAL; b.setAttribute('aria-label','Choisir dans le calendrier');
+  h.parentNode.insertBefore(box,h); box.append(t,b,h);
+  h.classList.remove('in'); h.classList.add('dpick'); h.tabIndex=-1; h.setAttribute('aria-hidden','true');
+  const lab=document.querySelector(`label[for="${id}"]`); if(lab)lab.htmlFor=t.id;
+  let internal=false;
+  Object.defineProperty(h,'value',{configurable:true,get(){return VDESC.get.call(this)},set(v){VDESC.set.call(this,v);t.value=isoFr(VDESC.get.call(this));t.classList.remove('inv')}});
+  const commit=iso=>{if(VDESC.get.call(h)===iso)return;VDESC.set.call(h,iso);internal=true;h.dispatchEvent(new Event('input',{bubbles:true}));h.dispatchEvent(new Event('change',{bubbles:true}));internal=false};
+  const fromPicker=()=>{if(!internal){t.value=isoFr(VDESC.get.call(h));t.classList.remove('inv')}};
+  h.addEventListener('input',fromPicker); h.addEventListener('change',fromPicker);
+  t.addEventListener('input',()=>{t.classList.remove('inv');const v=t.value.trim();if(v===''){commit('');return}const iso=parseDate(v);if(iso)commit(iso)});
+  t.addEventListener('blur',()=>{const v=t.value.trim();if(!v)return;const iso=parseDate(v);if(iso)t.value=isoFr(iso);else t.classList.add('inv')});
+  b.addEventListener('click',()=>{try{h.showPicker()}catch(e){h.focus();h.click()}});
+}
+['debloc','date','d1','d2'].forEach(enhanceDate);
+
+/* collage : une valeur -> nettoyée et remplace le contenu du champ ; un bloc (tabulations / lignes) -> réparti dans les paliers */
+function flash(el){el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),700)}
+function pasteGrid(r0,j0,txt){
+  const lines=txt.replace(/\r/g,'').replace(/\n+$/,'').split('\n');
+  const rows=[];
+  lines.forEach((l,i)=>{
+    let cells=l.split('\t').map(c=>c.trim());
+    if(!cells.some(c=>/\d/.test(c))){ if(i===0||rows.length===0)return; } // ligne d'en-tête
+    cells=cells.filter(c=>c===''||/\d/.test(c)).filter(c=>!/^(palier|p)\s*n?°?\s*\d+$/i.test(c)); // libellés retirés
+    rows.push(cells);
+  });
+  if(!rows.length)return 0;
+  let k=r0,n=0;
+  for(const cells of rows){
+    if(k>=MAXP)break;
+    while(state.rows.length<=k)state.rows.push(['','','']);
+    cells.forEach((c,x)=>{const j=j0+x;if(j>2)return;const kind=j===0?'dur':'amt';const v=parse(c,kind);state.rows[k][j]=c===''?'':(v===null?c:fmtNum(v,kind));if(j===2&&c!=='')state.adv=true});
+    k++;n++;
+  }
+  pad();buildSteps();refresh();
+  const f=$('s'+Math.min(k-1,state.rows.length-1)+'-'+j0);f&&f.focus();
+  return n;
+}
+document.addEventListener('paste',e=>{
+  const t=e.target;
+  if(!(t instanceof HTMLInputElement)||!t.dataset.kind)return;
+  const txt=(e.clipboardData||window.clipboardData)?.getData('text');
+  if(txt==null)return;
+  e.preventDefault();
+  if(t.dataset.r!==undefined&&/[\t\n]/.test(txt.replace(/[\r\n\s]+$/,''))){
+    const n=pasteGrid(+t.dataset.r,+t.dataset.j,txt);
+    if(n){$('toast').textContent=n+(n>1?' lignes collées.':' ligne collée.');setTimeout(()=>{$('toast').textContent=''},2600)}
+    return;
+  }
+  const raw=firstCell(txt),kind=t.dataset.kind;
+  if(kind==='date'){const iso=parseDate(raw);t.value=iso?isoFr(iso):raw}
+  else{const v=parse(raw,kind);t.value=raw===''?'':(v===null?raw:fmtNum(v,kind))}
+  t.dispatchEvent(new Event('input',{bubbles:true}));
+  if(raw!==''&&(kind==='date'?!parseDate(raw):parse(raw,kind)===null))t.classList.add('inv');else{t.classList.remove('inv');flash(t)}
+});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset.kind&&t.dataset.kind!=='date'&&e.isTrusted)t.classList.remove('inv')});
+
+/* clic sur une valeur calculée = copie (format Excel FR : 250000,00) */
+function cellCopy(e,toastId){const td=e.target.closest('td.c');if(!td)return;const s=td.textContent.trim();if(!s)return;
+  copy(s.replace(/[\s  €]/g,''),'Copié : '+s,toastId)}
+$('pbody').addEventListener('click',e=>cellCopy(e,'toast'));
+$('amwrap').addEventListener('click',e=>cellCopy(e,'toast2'));
 
 bindTop(); buildSteps(); refresh();
 /* calculateur de durée */
@@ -492,8 +608,8 @@ bindTop(); buildSteps(); refresh();
     if(!e.target.closest('#dApply')||lastN===null)return;
     let idx=-1;state.rows.forEach((r,i)=>{if(filled(r))idx=i});if(idx<0)idx=0;
     let val=lastN;
-    if(state.cumul==='1'){const pv=idx>0?parse(state.rows[idx-1][0]):null;if(pv!==null&&lastN<=pv){say(`${lastN} mois, c'est moins que le palier précédent (${pv} mois cumulés).`,true);return}}
-    else{let s=0;for(let i=0;i<idx;i++){const d=parse(state.rows[i][0]);if(d!==null)s+=d}val=lastN-s;if(val<1){say(`Les paliers précédents totalisent déjà ${s} mois.`,true);return}}
+    if(state.cumul==='1'){const pv=idx>0?parse(state.rows[idx-1][0],'dur'):null;if(pv!==null&&lastN<=pv){say(`${lastN} mois, c'est moins que le palier précédent (${pv} mois cumulés).`,true);return}}
+    else{let s=0;for(let i=0;i<idx;i++){const d=parse(state.rows[i][0],'dur');if(d!==null)s+=d}val=lastN-s;if(val<1){say(`Les paliers précédents totalisent déjà ${s} mois.`,true);return}}
     state.rows[idx][0]=String(val);const inp=$('s'+idx+'-0');if(inp)inp.value=String(val);
     growRows();refresh();
     say(state.cumul==='1'?`Palier ${idx+1} : durée cumulée portée à ${val} mois.`:`Palier ${idx+1} : durée portée à ${val} mois (total ${lastN}).`);
