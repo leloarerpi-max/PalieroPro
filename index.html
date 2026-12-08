@@ -501,8 +501,11 @@ $('date').addEventListener('change',()=>last&&renderAm(last.R));
 /* copie */
 function copy(text,msg,tid){
   const el=$(tid||'toast'),done=()=>{el.textContent=msg;setTimeout(()=>{el.textContent=''},2600)};
-  const fb=()=>{const t=document.createElement('textarea');t.value=text;t.style.cssText='position:fixed;opacity:0';document.body.appendChild(t);t.select();try{document.execCommand('copy');done()}catch(e){}t.remove()};
-  try{navigator.clipboard.writeText(text).then(done,fb)}catch(e){fb()}
+  // copie synchrone d'abord (fiable dans un clic), API Clipboard en secours
+  const t=document.createElement('textarea');t.value=text;t.setAttribute('readonly','');t.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(t);t.select();
+  let ok=false;try{ok=document.execCommand('copy')}catch(e){}t.remove();
+  if(ok){done();return}
+  try{navigator.clipboard.writeText(text).then(done,()=>{el.textContent='Copie impossible : sélectionnez la valeur puis Ctrl+C.'})}catch(e){}
 }
 const tsv=x=>x.toFixed(2).replace('.',',');
 $('copyPal').addEventListener('click',()=>{if(!last)return;const L=['Palier\tDu mois\tAu mois\tCRD début\tMensualité\tDernière échéance\tMontant moyen\tCRD fin\tIntérêts\tCapital'];
@@ -527,7 +530,8 @@ function enhanceDate(id){
   const fromPicker=()=>{if(!internal){t.value=isoFr(VDESC.get.call(h));t.classList.remove('inv')}};
   h.addEventListener('input',fromPicker); h.addEventListener('change',fromPicker);
   t.addEventListener('input',()=>{t.classList.remove('inv');const v=t.value.trim();if(v===''){commit('');return}const iso=parseDate(v);if(iso)commit(iso)});
-  t.addEventListener('blur',()=>{const v=t.value.trim();if(!v)return;const iso=parseDate(v);if(iso)t.value=isoFr(iso);else t.classList.add('inv')});
+  t.addEventListener('blur',()=>{const v=t.value.trim();if(!v)return;const iso=parseDate(v);if(iso)t.value=isoFr(iso);else{t.classList.add('inv');commit('')}});
+  t._commit=commit;
   b.addEventListener('click',()=>{try{h.showPicker()}catch(e){h.focus();h.click()}});
 }
 ['debloc','date','d1','d2'].forEach(enhanceDate);
@@ -567,7 +571,7 @@ document.addEventListener('paste',e=>{
     return;
   }
   const raw=firstCell(txt),kind=t.dataset.kind;
-  if(kind==='date'){const iso=parseDate(raw);t.value=iso?isoFr(iso):raw}
+  if(kind==='date'){const iso=parseDate(raw);t.value=iso?isoFr(iso):raw;if(!iso&&t._commit)t._commit('')}
   else{const v=parse(raw,kind);t.value=raw===''?'':(v===null?raw:fmtNum(v,kind))}
   t.dispatchEvent(new Event('input',{bubbles:true}));
   if(raw!==''&&(kind==='date'?!parseDate(raw):parse(raw,kind)===null))t.classList.add('inv');else{t.classList.remove('inv');flash(t)}
